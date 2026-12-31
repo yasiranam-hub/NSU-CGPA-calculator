@@ -10,6 +10,91 @@ import {
 
 const STORAGE_KEY = 'nsu-cgpa-calculator-state-v1';
 const THEME_KEY = 'nsu-cgpa-calculator-theme';
+const MAX_ATTEMPTS = 80;
+const MAX_PLANNED = 30;
+const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const VALID_GRADES = new Set(Object.keys(GRADE_SCALE));
+
+let undoSnapshot = null;
+let undoTimer = null;
+
+function sanitizeString(value, maxLen = 20) {
+  if (typeof value !== 'string') return '';
+  return value.slice(0, maxLen);
+}
+
+function sanitizeId(value, prefix) {
+  if (typeof value === 'string' && SAFE_ID_RE.test(value)) return value;
+  return nextId(prefix);
+}
+
+function sanitizeNumericString(value, maxLen = 12) {
+  if (value === null || value === undefined) return '';
+  const str = String(value).trim().slice(0, maxLen);
+  if (str === '') return '';
+  const num = Number(str);
+  return Number.isFinite(num) ? str : '';
+}
+
+function sanitizeGrade(value) {
+  return typeof value === 'string' && VALID_GRADES.has(value) ? value : '';
+}
+
+function sanitizeLoadedState(parsed) {
+  const base = createBlankState();
+  const entryMode = parsed.entryMode === 'quick' ? 'quick' : 'detailed';
+  const retakePolicy =
+    parsed.retakePolicy === RETAKE_POLICIES.BOTH ? RETAKE_POLICIES.BOTH : RETAKE_POLICIES.REPLACEMENT;
+
+  const attempts = Array.isArray(parsed.attempts)
+    ? parsed.attempts.slice(0, MAX_ATTEMPTS).map((att) => ({
+        id: sanitizeId(att?.id, 'att'),
+        courseCode: sanitizeString(att?.courseCode, 20),
+        credits: sanitizeNumericString(att?.credits),
+        grade: sanitizeGrade(att?.grade),
+        semester: sanitizeString(att?.semester, 20),
+      }))
+    : [];
+
+  const attemptIds = new Set(attempts.map((a) => a.id));
+
+  const plannedCourses = Array.isArray(parsed.plannedCourses)
+    ? parsed.plannedCourses.slice(0, MAX_PLANNED).map((p) => {
+        const type = p?.type === 'retake' ? 'retake' : 'new';
+        const linkedRaw = typeof p?.linkedAttemptId === 'string' ? p.linkedAttemptId : null;
+        return {
+          id: sanitizeId(p?.id, 'plan'),
+          type,
+          linkedAttemptId: linkedRaw && attemptIds.has(linkedRaw) ? linkedRaw : null,
+          courseCode: sanitizeString(p?.courseCode, 20),
+          credits: sanitizeNumericString(p?.credits),
+          originalGrade: sanitizeGrade(p?.originalGrade),
+          expectedGrade: sanitizeGrade(p?.expectedGrade),
+        };
+      })
+    : [];
+
+  const estimatorGrade =
+    typeof parsed.estimatorGrade === 'string' &&
+    VALID_GRADES.has(parsed.estimatorGrade) &&
+    GRADE_SCALE[parsed.estimatorGrade] > 0
+      ? parsed.estimatorGrade
+      : base.estimatorGrade;
+
+  return {
+    entryMode,
+    quickRecord: {
+      summaryCGPA: sanitizeNumericString(parsed.quickRecord?.summaryCGPA),
+      countedCredits: sanitizeNumericString(parsed.quickRecord?.countedCredits),
+    },
+    attempts,
+    plannedCourses,
+    targetCGPA: sanitizeNumericString(parsed.targetCGPA) || base.targetCGPA,
+    retakePolicy,
+    estimatorGrade,
+    persistEnabled: parsed.persistEnabled !== false,
+  };
+}
 
 let idCounter = 1;
 function nextId(prefix) {
@@ -82,19 +167,10 @@ function wireSampleRetake(sample) {
 function loadInitialState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
+    if (raw && raw.length < 200_000) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
-        return {
-          ...createBlankState(),
-          ...parsed,
-          quickRecord: {
-            summaryCGPA: parsed.quickRecord?.summaryCGPA ?? '',
-            countedCredits: parsed.quickRecord?.countedCredits ?? '',
-          },
-          attempts: Array.isArray(parsed.attempts) ? parsed.attempts : [],
-          plannedCourses: Array.isArray(parsed.plannedCourses) ? parsed.plannedCourses : [],
-        };
+        return sanitizeLoadedState(parsed);
       }
     }
   } catch {
@@ -170,7 +246,13 @@ const els = {
   heroDelta: document.getElementById('hero-delta'),
   heroSemGpa: document.getElementById('hero-sem-gpa'),
   copySummaryBtn: document.getElementById('copy-summary-btn'),
+  printSummaryBtn: document.getElementById('print-summary-btn'),
   copyFeedback: document.getElementById('copy-feedback'),
+
+  quickGradeBtns: Array.from(document.querySelectorAll('[data-set-all-grade]')),
+  undoToast: document.getElementById('undo-toast'),
+  undoToastText: document.getElementById('undo-toast-text'),
+  undoBtn: document.getElementById('undo-btn'),
 
   persistToggle: document.getElementById('persist-toggle'),
   clearStorageBtn: document.getElementById('clear-storage-btn'),
@@ -227,8 +309,20 @@ function escapeAttr(value) {
   return String(value ?? '')
     .replaceAll('&', '&amp;')
     .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;');
+}
+
+function showUndo(message, previousState) {
+  undoSnapshot = JSON.parse(JSON.stringify(previousState));
+  els.undoToastText.textContent = message;
+  els.undoToast.hidden = false;
+  if (undoTimer) clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => {
+    els.undoToast.hidden = true;
+    undoSnapshot = null;
+  }, 6000);
 }
 
 function formatCredits(num) {
@@ -267,6 +361,8 @@ function renderPreviousCourses() {
               <input
                 id="att-code-${escapeAttr(attempt.id)}"
                 type="text"
+                maxlength="20"
+                autocomplete="off"
                 placeholder="e.g. MIS107"
                 value="${escapeAttr(attempt.courseCode)}"
                 data-attempt-field="courseCode"
@@ -279,9 +375,11 @@ function renderPreviousCourses() {
                 id="att-credits-${escapeAttr(attempt.id)}"
                 type="number"
                 inputmode="decimal"
+                list="credit-suggestions"
                 min="0.5"
                 max="12"
                 step="0.5"
+                autocomplete="off"
                 placeholder="3"
                 value="${escapeAttr(attempt.credits)}"
                 data-attempt-field="credits"
@@ -575,15 +673,26 @@ function updateResults() {
       ? 'Assumption: Grade replacement'
       : 'Assumption: Both attempts count';
 
-  // Messages
-  const alerts = [];
+  // Messages rendered safely with textContent (no innerHTML interpolation)
+  els.messagesArea.textContent = '';
   for (const err of res.errors) {
-    alerts.push(`<div class="alert alert-error" role="alert"><strong>Fix input:</strong> ${escapeAttr(err)}</div>`);
+    const div = document.createElement('div');
+    div.className = 'alert alert-error';
+    div.setAttribute('role', 'alert');
+    const strong = document.createElement('strong');
+    strong.textContent = 'Fix input: ';
+    div.append(strong, document.createTextNode(err));
+    els.messagesArea.appendChild(div);
   }
   for (const warn of res.warnings) {
-    alerts.push(`<div class="alert alert-warning" role="status"><strong>Note:</strong> ${escapeAttr(warn)}</div>`);
+    const div = document.createElement('div');
+    div.className = 'alert alert-warning';
+    div.setAttribute('role', 'status');
+    const strong = document.createElement('strong');
+    strong.textContent = 'Note: ';
+    div.append(strong, document.createTextNode(warn));
+    els.messagesArea.appendChild(div);
   }
-  els.messagesArea.innerHTML = alerts.join('');
 
   // Breakdown table
   els.sumPrevCgpa.textContent = formatCGPA(res.startingCGPA);
@@ -712,12 +821,15 @@ function initEvents() {
   });
 
   els.resetBtn.addEventListener('click', () => {
+    const snapshot = state;
     state = createBlankState();
     els.modeSwitchNote.hidden = true;
     renderAll();
+    showUndo('Calculator reset', snapshot);
   });
 
   els.addPreviousBtn.addEventListener('click', () => {
+    if (state.attempts.length >= MAX_ATTEMPTS) return;
     state.attempts.push({ id: nextId('att'), courseCode: '', credits: '3', grade: '', semester: '' });
     renderPreviousCourses();
     renderPlannedCourses();
@@ -725,13 +837,19 @@ function initEvents() {
   });
 
   els.clearPreviousBtn.addEventListener('click', () => {
-    state.attempts = [];
-    for (const p of state.plannedCourses) {
-      if (p.type === 'retake') p.linkedAttemptId = null;
-    }
+    if (state.attempts.length === 0) return;
+    const snapshot = state;
+    state = {
+      ...state,
+      attempts: [],
+      plannedCourses: state.plannedCourses.map((p) =>
+        p.type === 'retake' ? { ...p, linkedAttemptId: null } : p
+      ),
+    };
     renderPreviousCourses();
     renderPlannedCourses();
     updateResults();
+    showUndo('Cleared previous courses', snapshot);
   });
 
   els.previousList.addEventListener('input', (e) => {
@@ -756,15 +874,18 @@ function initEvents() {
   els.previousList.addEventListener('click', (e) => {
     const removeId = e.target.getAttribute('data-remove-attempt');
     if (!removeId) return;
-    state.attempts = state.attempts.filter((a) => a.id !== removeId);
-    for (const p of state.plannedCourses) {
-      if (p.type === 'retake' && p.linkedAttemptId === removeId) {
-        p.linkedAttemptId = null;
-      }
-    }
+    const snapshot = state;
+    state = {
+      ...state,
+      attempts: state.attempts.filter((a) => a.id !== removeId),
+      plannedCourses: state.plannedCourses.map((p) =>
+        p.type === 'retake' && p.linkedAttemptId === removeId ? { ...p, linkedAttemptId: null } : p
+      ),
+    };
     renderPreviousCourses();
     renderPlannedCourses();
     updateResults();
+    showUndo('Previous course removed', snapshot);
   });
 
   els.quickCgpa.addEventListener('input', () => {
@@ -778,6 +899,7 @@ function initEvents() {
   });
 
   els.addNewCourseBtn.addEventListener('click', () => {
+    if (state.plannedCourses.length >= MAX_PLANNED) return;
     state.plannedCourses.push({
       id: nextId('plan'),
       type: 'new',
@@ -790,6 +912,7 @@ function initEvents() {
   });
 
   els.addRetakeBtn.addEventListener('click', () => {
+    if (state.plannedCourses.length >= MAX_PLANNED) return;
     const usedIds = new Set(
       state.plannedCourses.filter((p) => p.type === 'retake' && p.linkedAttemptId).map((p) => p.linkedAttemptId)
     );
@@ -807,6 +930,30 @@ function initEvents() {
     });
     renderPlannedCourses();
     updateResults();
+  });
+
+  for (const btn of els.quickGradeBtns) {
+    btn.addEventListener('click', () => {
+      const grade = btn.getAttribute('data-set-all-grade');
+      if (!grade || !VALID_GRADES.has(grade) || state.plannedCourses.length === 0) return;
+      const snapshot = state;
+      state = {
+        ...state,
+        plannedCourses: state.plannedCourses.map((p) => ({ ...p, expectedGrade: grade })),
+      };
+      renderPlannedCourses();
+      updateResults();
+      showUndo(`Set all upcoming grades to ${grade}`, snapshot);
+    });
+  }
+
+  els.undoBtn.addEventListener('click', () => {
+    if (!undoSnapshot) return;
+    state = undoSnapshot;
+    undoSnapshot = null;
+    if (undoTimer) clearTimeout(undoTimer);
+    els.undoToast.hidden = true;
+    renderAll();
   });
 
   els.plannedList.addEventListener('input', (e) => {
@@ -880,6 +1027,10 @@ function initEvents() {
     }, 2200);
   });
 
+  els.printSummaryBtn.addEventListener('click', () => {
+    window.print();
+  });
+
   els.copySummaryBtn.addEventListener('click', async () => {
     if (!lastCalculation) return;
     const r = lastCalculation;
@@ -894,11 +1045,21 @@ function initEvents() {
       `Projected CGPA: ${formatCGPA(r.projectedCGPA)} / 4.00`,
       `Target status: ${r.targetStatus.label}`,
     ];
+    const text = lines.join('\n');
     try {
-      await navigator.clipboard.writeText(lines.join('\n'));
-      els.copyFeedback.textContent = 'Copied!';
+      await navigator.clipboard.writeText(text);
+      els.copyFeedback.textContent = 'Summary copied to clipboard!';
     } catch {
-      els.copyFeedback.textContent = 'Copy unavailable';
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      els.copyFeedback.textContent = ok ? 'Summary copied to clipboard!' : 'Copy unavailable';
     }
     setTimeout(() => {
       els.copyFeedback.textContent = '';

@@ -4,20 +4,41 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'self'; form-action 'none'; object-src 'none'; upgrade-insecure-requests;"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <meta http-equiv="X-Content-Type-Options" content="nosniff" />
+    <meta
+      http-equiv="Permissions-Policy"
+      content="camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+    />
+    <meta name="theme-color" content="#0f2d52" />
+    <meta
       name="description"
       content="An unofficial, privacy-first NSU CGPA Calculator & academic planning sandbox. Enter your previous courses or summary CGPA, model new courses and retakes, and inspect transparent projected results."
     />
-    <title>NSU CGPA Calculator — Academic Projection Sandbox</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
-      rel="stylesheet"
+    <meta property="og:title" content="NSU CGPA Calculator — Academic Projection Sandbox" />
+    <meta
+      property="og:description"
+      content="Model future courses, retakes, and target CGPAs privately in your browser. No login, no backend, no data sent anywhere."
     />
+    <meta property="og:type" content="website" />
+    <title>NSU CGPA Calculator — Academic Projection Sandbox</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <a class="skip-link" href="#final-result">Skip to projected CGPA</a>
+
+    <!-- Shared credit suggestions for mobile & desktop -->
+    <datalist id="credit-suggestions">
+      <option value="1"></option>
+      <option value="1.5"></option>
+      <option value="2"></option>
+      <option value="3"></option>
+      <option value="4"></option>
+    </datalist>
 
     <div class="page-shell">
       <!-- 1. Header -->
@@ -128,6 +149,7 @@
                   min="0"
                   max="4"
                   step="0.01"
+                  autocomplete="off"
                   placeholder="e.g. 1.80"
                 />
               </div>
@@ -138,7 +160,9 @@
                   type="number"
                   inputmode="decimal"
                   min="0"
+                  max="300"
                   step="0.5"
+                  autocomplete="off"
                   placeholder="e.g. 9"
                 />
               </div>
@@ -172,6 +196,14 @@
             Experiment freely without changing your historical record. Add new courses or link a retake to see how
             expected grades shift your projected CGPA.
           </p>
+
+          <div class="quick-grade-bar" id="quick-grade-bar" role="group" aria-label="Quick scenario grade presets">
+            <span class="quick-grade-label">Quick what-if:</span>
+            <button type="button" class="pill-btn pill-btn-sm" data-set-all-grade="A">All A</button>
+            <button type="button" class="pill-btn pill-btn-sm" data-set-all-grade="A-">All A-</button>
+            <button type="button" class="pill-btn pill-btn-sm" data-set-all-grade="B+">All B+</button>
+            <button type="button" class="pill-btn pill-btn-sm" data-set-all-grade="B">All B</button>
+          </div>
 
           <div id="planned-courses-list" class="course-list"></div>
 
@@ -210,6 +242,7 @@
                   max="4"
                   step="0.01"
                   value="2.00"
+                  autocomplete="off"
                   aria-label="Custom target CGPA"
                 />
                 <span class="field-suffix">out of 4.00</span>
@@ -350,8 +383,9 @@
           </div>
           <div class="result-actions">
             <button type="button" id="copy-summary-btn" class="btn btn-hero">Copy summary</button>
-            <span class="copy-feedback" id="copy-feedback" role="status"></span>
+            <button type="button" id="print-summary-btn" class="btn btn-hero-outline">Print / Save PDF</button>
           </div>
+          <div class="copy-feedback" id="copy-feedback" role="status"></div>
         </section>
 
         <!-- 9. Privacy & Local Storage -->
@@ -360,8 +394,9 @@
             <div>
               <h2 id="privacy-heading" class="privacy-title">Privacy &amp; saved data</h2>
               <p class="privacy-text">
-                Everything runs locally in your browser — no login, student ID, or server upload. When enabled, your
-                entries are saved only in this browser’s <code>localStorage</code>.
+                Everything runs locally in your browser with zero external tracking, no login, no student ID, and a
+                strict Content Security Policy blocking network requests (<code>connect-src 'none'</code>). When enabled,
+                entries stay only in this browser’s <code>localStorage</code>.
               </p>
             </div>
             <div class="privacy-controls">
@@ -389,6 +424,12 @@
           University.
         </p>
       </footer>
+    </div>
+
+    <!-- Undo toast -->
+    <div id="undo-toast" class="undo-toast" role="status" aria-live="polite" hidden>
+      <span id="undo-toast-text">Action completed</span>
+      <button type="button" id="undo-btn" class="btn-undo">Undo</button>
     </div>
 
     <script type="module" src="./src/app.js"></script>
