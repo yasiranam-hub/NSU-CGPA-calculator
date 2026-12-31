@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="An unofficial, privacy-first NSU CGPA Calculator & academic planning sandbox. Enter your previous courses or summary CGPA, model new courses and retakes, and inspect transparent projected results."
+    />
+    <title>NSU CGPA Calculator — Academic Projection Sandbox</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#final-result">Skip to projected CGPA</a>
+
+    <div class="page-shell">
+      <!-- 1. Header -->
+      <header class="site-header">
+        <div class="header-top">
+          <div class="brand">
+            <div class="brand-mark" aria-hidden="true">4.0</div>
+            <div>
+              <h1 class="brand-title">NSU CGPA Calculator</h1>
+              <p class="brand-subtitle">Academic projection sandbox for North South University students</p>
+            </div>
+          </div>
+          <div class="header-actions">
+            <a href="#final-result" class="btn btn-ghost btn-sm jump-link">Result ↓</a>
+            <button
+              type="button"
+              id="theme-toggle"
+              class="btn btn-ghost btn-sm"
+              aria-label="Switch color theme"
+              title="Switch light or dark theme"
+            >
+              <span id="theme-icon" aria-hidden="true">🌙</span>
+              <span class="btn-label-desktop" id="theme-label">Dark</span>
+            </button>
+          </div>
+        </div>
+        <div class="disclaimer-banner" role="note">
+          <span class="disclaimer-badge">Unofficial tool</span>
+          <span>
+            Results are <strong>projections under your selected assumptions</strong>, not official NSU determinations.
+            Confirm university retake, probation, and waiver policies with official NSU sources.
+          </span>
+        </div>
+      </header>
+
+      <main class="main-content">
+        <!-- 2. Entry method & quick controls -->
+        <section class="card controls-card" aria-label="Entry mode and controls">
+          <div class="controls-row">
+            <div class="segmented-group" role="group" aria-label="Previous record entry method">
+              <button type="button" class="segmented-btn is-active" id="mode-detailed-btn" aria-pressed="true">
+                Detailed entry
+              </button>
+              <button type="button" class="segmented-btn" id="mode-quick-btn" aria-pressed="false">
+                Quick entry
+              </button>
+            </div>
+
+            <div class="utility-actions">
+              <button type="button" id="load-sample-btn" class="btn btn-secondary btn-sm">Load example</button>
+              <button type="button" id="reset-btn" class="btn btn-outline-danger btn-sm">Reset</button>
+            </div>
+          </div>
+          <p class="mode-switch-note" id="mode-switch-note" hidden></p>
+        </section>
+
+        <!-- 3. Previous academic record -->
+        <section class="card" aria-labelledby="previous-heading">
+          <div class="section-header">
+            <div>
+              <span class="step-label">Step 1</span>
+              <h2 id="previous-heading" class="section-title">Previous academic record</h2>
+            </div>
+            <div class="mini-stats" aria-live="polite">
+              <div class="mini-stat">
+                <span class="mini-stat-label">Credits</span>
+                <span class="mini-stat-value" id="prev-credits-stat">0</span>
+              </div>
+              <div class="mini-stat">
+                <span class="mini-stat-label">Grade pts</span>
+                <span class="mini-stat-value" id="prev-points-stat">0.00</span>
+              </div>
+              <div class="mini-stat mini-stat-accent">
+                <span class="mini-stat-label">Current CGPA</span>
+                <span class="mini-stat-value" id="prev-cgpa-stat">—</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Detailed mode panel -->
+          <div id="detailed-panel">
+            <p class="section-hint">
+              Add courses that already count toward your current CGPA. Course codes are optional, but recommended so you
+              can easily link retakes below.
+            </p>
+            <div id="previous-courses-list" class="course-list"></div>
+            <div class="panel-footer">
+              <button type="button" id="add-previous-btn" class="btn btn-secondary">
+                + Add previous course
+              </button>
+              <button type="button" id="clear-previous-btn" class="btn btn-ghost btn-sm">Clear all</button>
+            </div>
+          </div>
+
+          <!-- Quick mode panel -->
+          <div id="quick-panel" hidden>
+            <p class="section-hint">
+              Enter your current summary CGPA and counted credits. Enter <code>0</code> credits if this is your first
+              semester.
+            </p>
+            <div class="quick-grid">
+              <div class="field">
+                <label for="quick-cgpa">Current CGPA (0.00 – 4.00)</label>
+                <input
+                  id="quick-cgpa"
+                  type="number"
+                  inputmode="decimal"
+                  min="0"
+                  max="4"
+                  step="0.01"
+                  placeholder="e.g. 1.80"
+                />
+              </div>
+              <div class="field">
+                <label for="quick-credits">Counted credits</label>
+                <input
+                  id="quick-credits"
+                  type="number"
+                  inputmode="decimal"
+                  min="0"
+                  step="0.5"
+                  placeholder="e.g. 9"
+                />
+              </div>
+            </div>
+            <p class="inline-note">
+              Note: Quick entry reconstructs starting grade points as <code>CGPA × counted credits</code>. If your
+              displayed CGPA is rounded, Detailed entry is more exact.
+            </p>
+          </div>
+        </section>
+
+        <!-- 4. Upcoming semester planner -->
+        <section class="card" aria-labelledby="upcoming-heading">
+          <div class="section-header">
+            <div>
+              <span class="step-label">Step 2</span>
+              <h2 id="upcoming-heading" class="section-title">Upcoming semester planner</h2>
+            </div>
+            <div class="mini-stats" aria-live="polite">
+              <div class="mini-stat">
+                <span class="mini-stat-label">Planned credits</span>
+                <span class="mini-stat-value" id="sem-credits-stat">0</span>
+              </div>
+              <div class="mini-stat mini-stat-accent">
+                <span class="mini-stat-label">Est. sem GPA</span>
+                <span class="mini-stat-value" id="sem-gpa-stat">—</span>
+              </div>
+            </div>
+          </div>
+          <p class="section-hint">
+            Experiment freely without changing your historical record. Add new courses or link a retake to see how
+            expected grades shift your projected CGPA.
+          </p>
+
+          <div id="planned-courses-list" class="course-list"></div>
+
+          <div class="panel-footer">
+            <button type="button" id="add-new-course-btn" class="btn btn-primary">+ Add new course</button>
+            <button type="button" id="add-retake-btn" class="btn btn-secondary">↻ Add retake</button>
+          </div>
+        </section>
+
+        <!-- 5. Target CGPA & retake assumption -->
+        <section class="card" aria-labelledby="settings-heading">
+          <div class="section-header">
+            <div>
+              <span class="step-label">Step 3</span>
+              <h2 id="settings-heading" class="section-title">Target &amp; calculation policy</h2>
+            </div>
+          </div>
+
+          <div class="settings-grid">
+            <!-- Target -->
+            <div class="setting-block">
+              <label for="target-cgpa" class="setting-label">Target CGPA</label>
+              <p class="setting-hint">Evaluated as <strong>≥ target</strong> (at least the chosen threshold).</p>
+              <div class="preset-pills" role="group" aria-label="Target CGPA presets">
+                <button type="button" class="pill-btn" data-target="2.00">2.00</button>
+                <button type="button" class="pill-btn" data-target="2.50">2.50</button>
+                <button type="button" class="pill-btn" data-target="3.00">3.00</button>
+                <button type="button" class="pill-btn" data-target="3.50">3.50</button>
+              </div>
+              <div class="field inline-field">
+                <input
+                  id="target-cgpa"
+                  type="number"
+                  inputmode="decimal"
+                  min="0"
+                  max="4"
+                  step="0.01"
+                  value="2.00"
+                  aria-label="Custom target CGPA"
+                />
+                <span class="field-suffix">out of 4.00</span>
+              </div>
+            </div>
+
+            <!-- Policy -->
+            <div class="setting-block">
+              <span class="setting-label">Retake calculation assumption</span>
+              <p class="setting-hint">Choose how retakes are simulated. Neither option claims to be official policy.</p>
+              <div class="policy-options" role="radiogroup" aria-label="Retake calculation assumption">
+                <label class="policy-card" id="policy-replacement-card">
+                  <input type="radio" name="retake-policy" value="replacement" checked />
+                  <div>
+                    <strong>Grade replacement</strong>
+                    <span>Replaces original grade points with the new grade; denominator unchanged for that attempt.</span>
+                  </div>
+                </label>
+                <label class="policy-card" id="policy-both-card">
+                  <input type="radio" name="retake-policy" value="both" />
+                  <div>
+                    <strong>Both attempts count</strong>
+                    <span>Keeps original points and credits, and adds the new attempt’s points and credits.</span>
+                  </div>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Extra credit estimator -->
+          <div class="estimator-box">
+            <div class="estimator-header">
+              <strong>Credits needed estimator</strong>
+              <span class="estimator-tag">What-if helper</span>
+            </div>
+            <div class="estimator-controls">
+              <label for="estimator-grade">If future new courses average</label>
+              <select id="estimator-grade" aria-label="Assumed future grade"></select>
+              <span>to reach <strong id="estimator-target-label">2.00</strong>:</span>
+            </div>
+            <p class="estimator-output" id="estimator-output" aria-live="polite">—</p>
+          </div>
+        </section>
+
+        <!-- 6. Messages (errors / warnings) -->
+        <div id="messages-area" class="messages-stack" aria-live="polite"></div>
+
+        <!-- 7. Transparent calculation breakdown -->
+        <section class="card" aria-labelledby="breakdown-heading">
+          <div class="section-header">
+            <div>
+              <span class="step-label">Breakdown</span>
+              <h2 id="breakdown-heading" class="section-title">Calculation summary</h2>
+            </div>
+            <span class="policy-chip" id="active-policy-chip">Assumption: Grade replacement</span>
+          </div>
+
+          <div class="summary-table-wrap">
+            <table class="summary-table">
+              <tbody>
+                <tr>
+                  <th scope="row">Previous CGPA</th>
+                  <td id="sum-prev-cgpa">—</td>
+                </tr>
+                <tr>
+                  <th scope="row">Previous counted credits</th>
+                  <td id="sum-prev-credits">0</td>
+                </tr>
+                <tr>
+                  <th scope="row">Previous grade points</th>
+                  <td id="sum-prev-points">0.00</td>
+                </tr>
+                <tr>
+                  <th scope="row">Removed points (retake replacement)</th>
+                  <td id="sum-removed-points">0.00</td>
+                </tr>
+                <tr>
+                  <th scope="row">Added points (upcoming courses)</th>
+                  <td id="sum-added-points">+0.00</td>
+                </tr>
+                <tr>
+                  <th scope="row">Added counted credits</th>
+                  <td id="sum-added-credits">+0</td>
+                </tr>
+                <tr class="summary-row-strong">
+                  <th scope="row">Final total grade points</th>
+                  <td id="sum-final-points">0.00</td>
+                </tr>
+                <tr class="summary-row-strong">
+                  <th scope="row">Final counted credits</th>
+                  <td id="sum-final-credits">0</td>
+                </tr>
+                <tr>
+                  <th scope="row">Estimated semester GPA</th>
+                  <td id="sum-sem-gpa">—</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="formula-box" id="formula-box">
+            <span class="formula-label">Formula</span>
+            <code id="formula-text">Projected CGPA = Total Grade Points ÷ Total Counted Credits</code>
+          </div>
+
+          <!-- Side-by-side policy comparison shown when retakes exist -->
+          <div id="comparison-box" class="comparison-box" hidden>
+            <div class="comparison-title">Retake policy comparison</div>
+            <div class="comparison-grid">
+              <div class="comparison-item">
+                <span class="comparison-label" id="comp-current-label">Grade replacement</span>
+                <span class="comparison-value" id="comp-current-value">—</span>
+              </div>
+              <div class="comparison-item comparison-item-alt">
+                <span class="comparison-label" id="comp-alt-label">Both attempts count</span>
+                <span class="comparison-value" id="comp-alt-value">—</span>
+              </div>
+            </div>
+            <p class="comparison-note">
+              Different retake rules can significantly change projected CGPA. Always verify which rule applies to your
+              course.
+            </p>
+          </div>
+        </section>
+
+        <!-- 8. Final Projected CGPA Hero -->
+        <section id="final-result" class="result-hero" aria-labelledby="final-result-heading" aria-live="polite">
+          <p id="final-result-heading" class="result-eyebrow">Projected cumulative CGPA</p>
+          <div class="result-value" id="final-cgpa-value">—</div>
+          <div class="result-scale">out of 4.00</div>
+          <div class="target-status-pill" id="target-status-pill">Enter a valid academic record</div>
+          <div class="result-meta">
+            <span>Previous: <strong id="hero-prev-cgpa">—</strong></span>
+            <span aria-hidden="true">•</span>
+            <span>Delta: <strong id="hero-delta">—</strong></span>
+            <span aria-hidden="true">•</span>
+            <span>Est. semester GPA: <strong id="hero-sem-gpa">—</strong></span>
+          </div>
+          <div class="result-actions">
+            <button type="button" id="copy-summary-btn" class="btn btn-hero">Copy summary</button>
+            <span class="copy-feedback" id="copy-feedback" role="status"></span>
+          </div>
+        </section>
+
+        <!-- 9. Privacy & Local Storage -->
+        <section class="card privacy-card" aria-labelledby="privacy-heading">
+          <div class="privacy-row">
+            <div>
+              <h2 id="privacy-heading" class="privacy-title">Privacy &amp; saved data</h2>
+              <p class="privacy-text">
+                Everything runs locally in your browser — no login, student ID, or server upload. When enabled, your
+                entries are saved only in this browser’s <code>localStorage</code>.
+              </p>
+            </div>
+            <div class="privacy-controls">
+              <label class="toggle-label">
+                <input type="checkbox" id="persist-toggle" checked />
+                <span>Auto-save locally</span>
+              </label>
+              <button type="button" id="clear-storage-btn" class="btn btn-ghost btn-sm">Clear saved</button>
+            </div>
+          </div>
+          <details class="scale-details">
+            <summary>View 4.00 grading scale &amp; non-numeric grade notes</summary>
+            <div class="scale-grid" id="scale-grid"></div>
+            <p class="scale-note">
+              Grades <strong>I</strong> (Incomplete), <strong>W</strong> (Withdrawal), and <strong>R</strong> (Retaken)
+              are not automatically treated as 0.00 because their CGPA treatment depends on official NSU policy.
+            </p>
+          </details>
+        </section>
+      </main>
+
+      <footer class="site-footer">
+        <p>
+          Built as a personal open-source utility for NSU students. Not affiliated with or endorsed by North South
+          University.
+        </p>
+      </footer>
+    </div>
+
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>
